@@ -651,6 +651,7 @@ body {
     background-color: #f8f9fa;
     border: 1px solid #e9ecef;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 6px;
@@ -663,9 +664,10 @@ body {
 
 .week-modal-date {
     font-weight: 600;
-    white-space: nowrap;
     font-size: 1.05em;
     flex-shrink: 0;
+    max-width: 100%;
+    word-break: keep-all;
 }
 
 .week-modal-item:hover {
@@ -702,7 +704,9 @@ body {
     gap: 4px;
     justify-content: flex-end;
     align-items: center;
-    max-width: 65%;
+    flex: 1 1 120px;
+    min-width: 0;
+    margin-left: auto;
 }
 
 .week-user-badge {
