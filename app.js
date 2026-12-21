@@ -880,7 +880,7 @@ function openWeekSelectModal() {
             if (isAssigned) item.classList.add('assigned-week');
 
             let displayWeekDate = escapeHtml(weekDate);
-            if (weekDate.length >= 12) {
+            if (((isAssigned && hasUser) || isCurrent) && weekDate.length >= 12) {
                 displayWeekDate = displayWeekDate.replace(/(일\s*[-–—~])\s*/, '$1<br>');
             }
             let itemHtml = `<div class="week-modal-date">${displayWeekDate}</div>`;
