@@ -528,7 +528,7 @@ function renderSchedules() {
 
             html += `
             <div class="weekend-summary-box">
-                <div class="weekend-summary-head">${dateStr} 주말 집회 계획표 ${w.is_confirmed ? '<span class="badge-interp">SL확정</span>' : ''}</div>
+                <div class="weekend-summary-head">${dateStr} 주말 집회 계획표 ${w.is_confirmed ? '<span class="badge-interp">수어 집회</span>' : ''}</div>
                 
                 <div class="weekend-summary-row">
                     <div class="weekend-summary-label">사회자 및 시작 기도</div>
@@ -879,7 +879,11 @@ function openWeekSelectModal() {
             if (isCurrent) item.classList.add('active');
             if (isAssigned) item.classList.add('assigned-week');
 
-            let itemHtml = `<div class="week-modal-date">${escapeHtml(weekDate)}</div>`;
+            let displayWeekDate = escapeHtml(weekDate);
+            if (weekDate.length >= 12) {
+                displayWeekDate = displayWeekDate.replace(/(일\s*[-–—~])\s*/, '$1<br>');
+            }
+            let itemHtml = `<div class="week-modal-date">${displayWeekDate}</div>`;
             if (isAssigned && hasUser) {
                 itemHtml += `<div class="week-badges-container">`;
                 assignedParts.forEach(p => {
