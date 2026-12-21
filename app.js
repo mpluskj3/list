@@ -289,21 +289,25 @@ async function displayWeek(index, triggerLoading = true) {
         if (error) throw error;
         currentSchedules = data;
 
-        // 해당 주차의 주말 데이터(일요일) 가져오기 추가
+        // 해당 주차의 주말 데이터(토요일/일요일 포함 주간 전체 범위) 가져오기 추가
         window.appState.currentWeekendSchedule = null;
         const range = parseWeekDate(week);
         if (range && range.start) {
-            // 주간 시작일(월요일)에서 6일을 더해 일요일을 계산 (문자열 파싱보다 안전)
-            const d = new Date(range.start);
-            d.setDate(d.getDate() + 6);
-            const endDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            // 주간 시작일(월요일)부터 종료일(일요일, +6일) 범위로 조회하여 토요일/일요일 주말 집회 모두 지원
+            const startD = new Date(range.start);
+            const endD = new Date(range.start);
+            endD.setDate(endD.getDate() + 6);
+            const startDateStr = `${startD.getFullYear()}-${String(startD.getMonth() + 1).padStart(2, '0')}-${String(startD.getDate()).padStart(2, '0')}`;
+            const endDateStr = `${endD.getFullYear()}-${String(endD.getMonth() + 1).padStart(2, '0')}-${String(endD.getDate()).padStart(2, '0')}`;
 
-            console.log(`[WeekendSync] Target Sunday: ${endDateStr}`);
+            console.log(`[WeekendSync] Target Week Range: ${startDateStr} ~ ${endDateStr}`);
 
             const { data: weekendDataList, error: weekendErr } = await supabaseClient
                 .from('public_talks')
                 .select('*, public_talk_outlines(topic)')
-                .eq('meeting_date', endDateStr)
+                .gte('meeting_date', startDateStr)
+                .lte('meeting_date', endDateStr)
+                .order('meeting_date', { ascending: true })
                 .order('created_at', { ascending: true });
 
             if (weekendErr) console.error('Weekend fetch error:', weekendErr);
@@ -311,7 +315,7 @@ async function displayWeek(index, triggerLoading = true) {
                 console.log('[WeekendSync] Found data:', weekendDataList);
                 window.appState.currentWeekendSchedule = weekendDataList;
             } else {
-                console.warn(`[WeekendSync] No data found for ${endDateStr}`);
+                console.warn(`[WeekendSync] No data found for ${startDateStr} ~ ${endDateStr}`);
                 window.appState.currentWeekendSchedule = null;
             }
         }
