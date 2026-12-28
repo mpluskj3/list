@@ -3746,6 +3746,36 @@ async function loadAssignmentHelperData() {
         publishers = pubRes || [];
     }
 
+    if (activeHelperTableType === 'weekend') {
+        // 주말 집회 배정 이력 (public_talks DB + 로컬 weekendData 병합)
+        const { data: dbTalks, error: talksErr } = await supabaseClient
+            .from('public_talks')
+            .select('*');
+        if (talksErr) throw talksErr;
+
+        const localDates = new Set(weekendData.map(d => d.meeting_date).filter(Boolean));
+        const mergedTalks = [
+            ...(dbTalks || []).filter(t => t.meeting_date && !localDates.has(t.meeting_date)),
+            ...weekendData.filter(t => t.meeting_date)
+        ];
+
+        const weekendHistory = [];
+        mergedTalks.forEach(row => {
+            const d = new Date(row.meeting_date);
+            if (isNaN(d)) return;
+            const topicText = row.topic || '';
+            if (row.chairman) weekendHistory.push({ name: row.chairman.trim(), date: d, type: '공강사회', week_date: row.meeting_date, content: topicText });
+            if (row.reader) weekendHistory.push({ name: row.reader.trim(), date: d, type: '파수대', week_date: row.meeting_date, content: topicText });
+            if (row.bible_reader) weekendHistory.push({ name: row.bible_reader.trim(), date: d, type: '파낭독', week_date: row.meeting_date, content: topicText });
+            if (row.prayer) weekendHistory.push({ name: row.prayer.trim(), date: d, type: '주말기도', week_date: row.meeting_date, content: topicText });
+            if (row.interpreter_name) weekendHistory.push({ name: row.interpreter_name.trim(), date: d, type: '수어통역', week_date: row.meeting_date, content: topicText });
+            if (row.speaker) weekendHistory.push({ name: row.speaker.trim(), date: d, type: '공개강연', week_date: row.meeting_date, content: topicText });
+        });
+
+        assignmentHistory = weekendHistory;
+        return;
+    }
+
     // 2. 배정 이력 테이블에서 데이터 로드 (매번 최신 상태 유지)
     const { data: dbHistory, error: histErr } = await supabaseClient
         .from('assignment_history')
@@ -3801,6 +3831,12 @@ async function openAssignmentHelper(rowIdx, field, tableType = 'weekday') {
     const modal = document.getElementById('assignment-helper-modal');
     if (!modal) return;
 
+    const titleEl = document.getElementById('assignment-helper-modal-title');
+    if (titleEl) {
+        const titleText = tableType === 'weekend' ? '주말 집회 배정 도우미' : '평일 집회 배정 도우미';
+        titleEl.innerHTML = `<i class="fas fa-magic" style="color:var(--primary); margin-right:8px;"></i>${titleText}`;
+    }
+
     modal.style.display = 'flex';
     document.getElementById('assignment-helper-content').innerHTML = `
         <div style="padding:40px 20px; text-align:center; color:var(--gray-500);">
@@ -3840,7 +3876,7 @@ function renderAssignmentHelper() {
     if (isWeekendHelper) {
         if (activeHelperField === 'chairman') {
             filterField = 'can_weekend_chairman';
-            taskType = '사회자';
+            taskType = '공강사회';
             roleLabel = '주말 공강사회 가능자';
         } else if (activeHelperField === 'reader') {
             filterField = 'can_watchtower';
@@ -3848,19 +3884,19 @@ function renderAssignmentHelper() {
             roleLabel = '주말 파수대 가능자';
         } else if (activeHelperField === 'bible_reader') {
             filterField = 'can_watchtower_reading';
-            taskType = '낭독';
+            taskType = '파낭독';
             roleLabel = '주말 파낭독 가능자';
         } else if (activeHelperField === 'prayer') {
             filterField = 'can_prayer';
-            taskType = '마치는 기도';
-            roleLabel = '마치는 기도 가능자';
+            taskType = '주말기도';
+            roleLabel = '주말 마치는 기도 가능자';
         } else if (activeHelperField === 'interpreter_name') {
             filterField = '';
-            taskType = '통역';
+            taskType = '수어통역';
             roleLabel = '수어 통역자 선택';
         } else if (activeHelperField === 'speaker') {
             filterField = '';
-            taskType = '공개 강연';
+            taskType = '공개강연';
             roleLabel = '공개 강연 연사 선택';
         } else {
             filterField = '';
@@ -3917,11 +3953,14 @@ function renderAssignmentHelper() {
     const meetingDate = parseWeekDate(row.week_date)?.start || new Date();
 
     publishers.forEach(p => {
-        const allHist = assignmentHistory.filter(h => h.name === p.name).sort((a, b) => b.date - a.date);
+        const pubName = (p.name || '').trim();
+        const allHist = assignmentHistory.filter(h => (h.name || '').trim() === pubName).sort((a, b) => b.date - a.date);
 
         let matchHist = [];
-        if (taskType === '사회자') {
-            matchHist = assignmentHistory.filter(h => h.name === p.name && (h.type === '사회자' || h.type === 'chairman' || h.type.includes('사회'))).sort((a, b) => b.date - a.date);
+        if (['공강사회', '파수대', '파낭독', '주말기도', '수어통역', '공개강연'].includes(taskType)) {
+            matchHist = assignmentHistory.filter(h => (h.name || '').trim() === pubName && h.type === taskType).sort((a, b) => b.date - a.date);
+        } else if (taskType === '사회자') {
+            matchHist = assignmentHistory.filter(h => (h.name || '').trim() === pubName && (h.type === '사회자' || h.type === 'chairman' || h.type.includes('사회'))).sort((a, b) => b.date - a.date);
         } else if (taskType === '시작 기도') {
             matchHist = assignmentHistory.filter(h => h.name === p.name && (h.type === '시작 기도' || h.type.includes('시작 기도') || h.type.includes('시작기도'))).sort((a, b) => b.date - a.date);
         } else if (taskType === '마치는 기도') {
@@ -4027,11 +4066,17 @@ function renderAssignmentHelper() {
     });
 
     // 헤더 및 안내 영역 렌더링
+    const summaryDateLabel = isWeekendHelper ? '날짜:' : '주차:';
+    const summaryDateValue = isWeekendHelper ? (row.meeting_date || '') : (row.week_date || '');
+    const summaryItemValue = isWeekendHelper
+        ? `${taskType}${row.topic ? ` (${row.topic})` : ''}`
+        : `${row.part_num || ''} ${row.content || ''}`.trim();
+
     let html = `
         <div style="margin-bottom:16px; background:var(--gray-50); border:1px solid var(--border); padding:12px; border-radius:var(--radius); font-size:0.82rem;">
             <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-                <div><b>주차:</b> <span style="color:var(--primary); font-weight:600;">${escapeHtml(row.week_date || '')}</span></div>
-                <div><b>항목:</b> <span style="font-weight:600;">${escapeHtml(row.part_num || '')} ${escapeHtml(row.content || '')}</span></div>
+                <div><b>${summaryDateLabel}</b> <span style="color:var(--primary); font-weight:600;">${escapeHtml(summaryDateValue)}</span></div>
+                <div><b>항목:</b> <span style="font-weight:600;">${escapeHtml(summaryItemValue)}</span></div>
                 <div><b>역할 분류:</b> <span class="badge-num" style="background:var(--primary-bg); color:var(--primary); font-weight:bold; border-radius:12px; padding:2px 8px; font-size:0.75rem;">${roleLabel}</span></div>
             </div>
         </div>
@@ -4051,28 +4096,37 @@ function renderAssignmentHelper() {
         </div>
 
         <div style="max-height:360px; overflow:auto; border:1px solid var(--border); border-radius:var(--radius);">
-            <table class="data-table" style="font-size:0.78rem; text-align:center; table-layout:fixed; width:100%; min-width:680px;">
+            <table class="data-table" style="font-size:0.78rem; text-align:center; table-layout:fixed; width:100%; ${isWeekendHelper ? '' : 'min-width:680px;'}">
                 <colgroup>
-                    <col style="width:110px;">
-                    <col style="width:130px;">
-                    <col style="width:280px;">
-                    <col style="width:280px;">
+                    ${isWeekendHelper ? `
+                        <col style="width:30%;">
+                        <col style="width:35%;">
+                        <col style="width:35%;">
+                    ` : `
+                        <col style="width:110px;">
+                        <col style="width:130px;">
+                        <col style="width:280px;">
+                        <col style="width:280px;">
+                    `}
                 </colgroup>
                 <thead>
                     <tr>
                         <th style="text-align:center;">이름</th>
-                        <th style="text-align:center;">마지막 배정 (해당 파트)</th>
-                        <th style="text-align:center;">마지막 파트 내용 (해당 파트)</th>
-                        <th style="text-align:center;">마지막 배정 (전체)</th>
+                        <th style="text-align:center;">${isWeekendHelper ? `마지막 배정 (${escapeHtml(taskType)})` : '마지막 배정 (해당 파트)'}</th>
+                        ${isWeekendHelper ? '' : '<th style="text-align:center;">마지막 파트 내용 (해당 파트)</th>'}
+                        <th style="text-align:center;">${isWeekendHelper ? '마지막 배정 (주말 전체)' : '마지막 배정 (전체)'}</th>
                     </tr>
                 </thead>
                 <tbody>
     `;
 
+    const colSpanCount = isWeekendHelper ? 3 : 4;
+    const formatYmd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
     if (eligiblePublishers.length === 0) {
         html += `
             <tr>
-                <td colspan="4" style="padding:32px; color:var(--gray-400); text-align:center; font-weight:500;">조건에 일치하는 전도인이 없습니다.</td>
+                <td colspan="${colSpanCount}" style="padding:32px; color:var(--gray-400); text-align:center; font-weight:500;">조건에 일치하는 전도인이 없습니다.</td>
             </tr>
         `;
     } else {
@@ -4080,8 +4134,12 @@ function renderAssignmentHelper() {
             const hasPartHistory = p._lastDate.getTime() > 0;
             const hasOverallHistory = p._overallLastDate.getTime() > 0;
 
-            const partDateStr = hasPartHistory ? p._lastDate.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' }) : '이력 없음';
-            const overallDateStr = hasOverallHistory ? p._overallLastDate.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' }) : '이력 없음';
+            const partDateStr = hasPartHistory
+                ? (isWeekendHelper ? formatYmd(p._lastDate) : p._lastDate.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' }))
+                : '이력 없음';
+            const overallDateStr = hasOverallHistory
+                ? (isWeekendHelper ? formatYmd(p._overallLastDate) : p._overallLastDate.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' }))
+                : '이력 없음';
 
             const isEligible = !filterField || p[filterField] === true;
 
@@ -4092,32 +4150,48 @@ function renderAssignmentHelper() {
                 nameCellHtml += `<br><span style="background:var(--danger); color:white; font-size:0.65rem; font-weight:bold; padding:2px 6px; border-radius:4px; display:inline-block; margin-top:3px;"><i class="fas fa-exclamation-triangle"></i> ${escapeHtml(p._restrictionReason)}</span>`;
             }
 
-            let truncatedLast = p._lastContent || '';
-            if (truncatedLast.length > 30) {
-                truncatedLast = truncatedLast.substring(0, 30) + '...';
-            }
-            const lastContentStr = truncatedLast
-                ? `<span style="color:var(--gray-500); font-size:0.72rem;"> · ${escapeHtml(truncatedLast)}</span>`
-                : '';
+            if (isWeekendHelper) {
+                const partRoleBadge = hasPartHistory
+                    ? ` <span style="color:var(--gray-500); font-size:0.72rem; font-weight:400;">(${escapeHtml(taskType)})</span>`
+                    : '';
+                const overallRoleBadge = hasOverallHistory && p._overallLastPart && p._overallLastPart !== '-'
+                    ? ` <span style="color:var(--gray-500); font-size:0.72rem;">(${escapeHtml(p._overallLastPart)})</span>`
+                    : '';
+                html += `
+                    <tr style="cursor:pointer; transition: background 0.15s;" onclick="selectHelperPublisher('${escapeHtml(p.name)}')" onmouseover="this.style.background='var(--primary-bg)'" onmouseout="this.style.background='none'">
+                        <td style="font-weight:bold; color:var(--primary); font-size:0.84rem; text-align:center; padding:10px 8px; ${!isEligible ? 'opacity: 0.5;' : ''}">${nameCellHtml}</td>
+                        <td style="text-align:center; font-weight:${hasPartHistory ? '600' : '400'}; color:${hasPartHistory ? '#111827' : 'var(--gray-400)'};">${partDateStr}${partRoleBadge}</td>
+                        <td style="text-align:center; color:${hasOverallHistory ? '#374151' : 'var(--gray-400)'};">${overallDateStr}${overallRoleBadge}</td>
+                    </tr>
+                `;
+            } else {
+                let truncatedLast = p._lastContent || '';
+                if (truncatedLast.length > 30) {
+                    truncatedLast = truncatedLast.substring(0, 30) + '...';
+                }
+                const lastContentStr = truncatedLast
+                    ? `<span style="color:var(--gray-500); font-size:0.72rem;"> · ${escapeHtml(truncatedLast)}</span>`
+                    : '';
 
-            let truncatedOverall = p._overallLastContent || '';
-            if (truncatedOverall.length > 30) {
-                truncatedOverall = truncatedOverall.substring(0, 30) + '...';
-            }
-            const overallContentStr = truncatedOverall
-                ? ` · ${escapeHtml(truncatedOverall)}`
-                : '';
+                let truncatedOverall = p._overallLastContent || '';
+                if (truncatedOverall.length > 30) {
+                    truncatedOverall = truncatedOverall.substring(0, 30) + '...';
+                }
+                const overallContentStr = truncatedOverall
+                    ? ` · ${escapeHtml(truncatedOverall)}`
+                    : '';
 
-            html += `
-                <tr style="cursor:pointer; transition: background 0.15s;" onclick="selectHelperPublisher('${escapeHtml(p.name)}')" onmouseover="this.style.background='var(--primary-bg)'" onmouseout="this.style.background='none'">
-                    <td style="font-weight:bold; color:var(--primary); font-size:0.82rem; text-align:center; padding:10px 8px; ${!isEligible ? 'opacity: 0.5;' : ''}">${nameCellHtml}</td>
-                    <td style="text-align:center; color:${hasPartHistory ? '#000' : 'var(--gray-400)'};">${partDateStr}</td>
-                    <td style="text-align:left; color:var(--gray-700); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:8px;" title="${escapeHtml(p._lastContent || '')}">
-                        <span style="font-weight:600;">${escapeHtml(p._lastPart)}</span>${lastContentStr}
-                    </td>
-                    <td style="text-align:center; color:var(--gray-500); font-size:0.75rem;" title="${escapeHtml(p._overallLastContent || '')}">${overallDateStr}<div style="font-size:0.70rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:260px; margin:0 auto;">${escapeHtml(p._overallLastPart)}${overallContentStr}</div></td>
-                </tr>
-            `;
+                html += `
+                    <tr style="cursor:pointer; transition: background 0.15s;" onclick="selectHelperPublisher('${escapeHtml(p.name)}')" onmouseover="this.style.background='var(--primary-bg)'" onmouseout="this.style.background='none'">
+                        <td style="font-weight:bold; color:var(--primary); font-size:0.82rem; text-align:center; padding:10px 8px; ${!isEligible ? 'opacity: 0.5;' : ''}">${nameCellHtml}</td>
+                        <td style="text-align:center; color:${hasPartHistory ? '#000' : 'var(--gray-400)'};">${partDateStr}</td>
+                        <td style="text-align:left; color:var(--gray-700); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:8px;" title="${escapeHtml(p._lastContent || '')}">
+                            <span style="font-weight:600;">${escapeHtml(p._lastPart)}</span>${lastContentStr}
+                        </td>
+                        <td style="text-align:center; color:var(--gray-500); font-size:0.75rem;" title="${escapeHtml(p._overallLastContent || '')}">${overallDateStr}<div style="font-size:0.70rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:260px; margin:0 auto;">${escapeHtml(p._overallLastPart)}${overallContentStr}</div></td>
+                    </tr>
+                `;
+            }
         });
     }
 
