@@ -29,9 +29,12 @@ CREATE TABLE IF NOT EXISTS public.publishers (
     name TEXT UNIQUE NOT NULL,
     gender TEXT,                  -- 성별
     birth_year INTEGER,           -- 출생연도 (구 나이)
+    can_weekend_chairman BOOLEAN DEFAULT FALSE, -- 주말집회 공개강연 사회 가능 여부
+    can_watchtower BOOLEAN DEFAULT FALSE,       -- 주말집회 파수대 사회 가능 여부
+    can_watchtower_reading BOOLEAN DEFAULT FALSE, -- 주말집회 파수대 낭독 가능 여부
     is_deaf BOOLEAN DEFAULT FALSE, -- 농인 여부 (수어회중 특화)
     interpretation_grade TEXT,    -- 통역 등급 (A, B, C, D)
-    can_chairman BOOLEAN DEFAULT FALSE, -- 집회 사회 가능 여부
+    can_chairman BOOLEAN DEFAULT FALSE, -- 평일집회 사회 가능 여부
     can_prayer BOOLEAN DEFAULT FALSE,   -- 기도 가능 여부
     can_reading BOOLEAN DEFAULT FALSE,  -- 성경 낭독 가능 여부
     can_field_service BOOLEAN DEFAULT FALSE, -- 야외 봉사/실연 가능 여부

@@ -626,6 +626,24 @@
             box-shadow: inset 0 0 0 1.5px #ca8a04;
         }
 
+        /* 전도인 관리 - 주말집회용 배정 권한 셀 색상 구분 & 체크박스 가운데 정렬 */
+        .data-table thead th.pub-weekend-col {
+            background: #0f766e !important;
+            color: #ffffff !important;
+        }
+
+        .data-table tbody td.pub-weekend-col {
+            background: #ccfbf1;
+        }
+
+        .data-table tbody tr:hover td.pub-weekend-col {
+            background: #99f6e4;
+        }
+
+        #publishers-table tbody td:has(input[type="checkbox"]) {
+            text-align: center;
+        }
+
         .data-table tbody tr {
             border-bottom: 1px solid var(--gray-100);
             transition: background var(--transition);
@@ -1841,9 +1859,12 @@
                             <th style="width:90px;">이름</th>
                             <th style="width:50px;">성별</th>
                             <th style="width:70px;">출생연도</th>
+                            <th style="width:55px;" class="pub-weekend-col" title="주말집회 공개강연 사회 가능 여부">공강사회</th>
+                            <th style="width:50px;" class="pub-weekend-col" title="주말집회 파수대 사회 가능 여부">파수대</th>
+                            <th style="width:50px;" class="pub-weekend-col" title="주말집회 파수대 낭독 가능 여부">파낭독</th>
                             <th style="width:45px;" class="sl-col-deaf" title="농인 여부">농인</th>
                             <th style="width:75px;" class="sl-col-interp-grade" title="수어통역 등급">통역등급</th>
-                            <th style="width:45px;">사회</th>
+                            <th style="width:55px;" title="평일집회 사회 가능 여부">평일사회</th>
                             <th style="width:45px;">기도</th>
                             <th style="width:45px;">낭독</th>
                             <th style="width:45px;">실연</th>

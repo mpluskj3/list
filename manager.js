@@ -3123,18 +3123,21 @@ function renderPublishersTable() {
                 </select>
             </td>
             <td><input type="number" value="${p.birth_year || ''}" onchange="updatePublisherData(${idx}, 'birth_year', parseInt(this.value))" placeholder="1990" style="width:100%;"></td>
+            <td class="pub-weekend-col" style="text-align:center;"><input type="checkbox" ${p.can_weekend_chairman ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_weekend_chairman', this.checked)"></td>
+            <td class="pub-weekend-col" style="text-align:center;"><input type="checkbox" ${p.can_watchtower ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_watchtower', this.checked)"></td>
+            <td class="pub-weekend-col" style="text-align:center;"><input type="checkbox" ${p.can_watchtower_reading ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_watchtower_reading', this.checked)"></td>
             <td class="sl-col-deaf" style="text-align:center;"><input type="checkbox" ${p.is_deaf ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'is_deaf', this.checked)"></td>
             <td class="sl-col-interp-grade"><select onchange="updatePublisherData(${idx}, 'interpretation_grade', this.value)" style="width:100%; font-size:0.75rem;">${gradeOptions}</select></td>
-            <td><input type="checkbox" ${p.can_chairman ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_chairman', this.checked)"></td>
-            <td><input type="checkbox" ${p.can_prayer ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_prayer', this.checked)"></td>
-            <td><input type="checkbox" ${p.can_reading ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_reading', this.checked)"></td>
-            <td><input type="checkbox" ${p.can_field_service ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_field_service', this.checked)"></td>
-            <td><input type="checkbox" ${p.can_talk ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_talk', this.checked)"></td>
-            <td><input type="checkbox" ${p.can_bible_study ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_bible_study', this.checked)"></td>
-            <td><input type="checkbox" ${p.limit_3min ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'limit_3min', this.checked)"></td>
-            <td><input type="checkbox" ${p.period_6month ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_6month', this.checked)"></td>
-            <td><input type="checkbox" ${p.period_1year ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_1year', this.checked)"></td>
-            <td><input type="checkbox" ${p.period_always ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_always', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.can_chairman ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_chairman', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.can_prayer ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_prayer', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.can_reading ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_reading', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.can_field_service ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_field_service', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.can_talk ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_talk', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.can_bible_study ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'can_bible_study', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.limit_3min ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'limit_3min', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.period_6month ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_6month', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.period_1year ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_1year', this.checked)"></td>
+            <td style="text-align:center;"><input type="checkbox" ${p.period_always ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_always', this.checked)"></td>
             <td><input type="text" value="${escapeHtml(p.excluded_names || '')}" oninput="updatePublisherData(${idx}, 'excluded_names', this.value)" onchange="updatePublisherData(${idx}, 'excluded_names', this.value)" placeholder="김자매, 박자매" style="width:100%;"></td>
             <td><input type="text" value="${escapeHtml(p.remarks || '')}" oninput="updatePublisherData(${idx}, 'remarks', this.value)" onchange="updatePublisherData(${idx}, 'remarks', this.value)" placeholder="특이사항 입력" style="width:100%;"></td>
             <td style="text-align:center;">
@@ -3160,6 +3163,9 @@ function addPublisherRow() {
         name: '',
         gender: '남',
         birth_year: null,
+        can_weekend_chairman: false,
+        can_watchtower: false,
+        can_watchtower_reading: false,
         is_deaf: false,
         interpretation_grade: '',
         can_chairman: false,
@@ -3219,6 +3225,9 @@ async function savePublishers() {
                 name: (p.name || '').trim(),
                 gender: p.gender || '남',
                 birth_year: parsedYear,
+                can_weekend_chairman: !!p.can_weekend_chairman,
+                can_watchtower: !!p.can_watchtower,
+                can_watchtower_reading: !!p.can_watchtower_reading,
                 is_deaf: !!p.is_deaf,
                 interpretation_grade: p.interpretation_grade || null,
                 can_chairman: !!p.can_chairman,
@@ -3830,17 +3839,17 @@ function renderAssignmentHelper() {
     // 1. 역할 판단
     if (isWeekendHelper) {
         if (activeHelperField === 'chairman') {
-            filterField = 'can_chairman';
+            filterField = 'can_weekend_chairman';
             taskType = '사회자';
-            roleLabel = '주말 사회자 가능자';
+            roleLabel = '주말 공강사회 가능자';
         } else if (activeHelperField === 'reader') {
-            filterField = 'can_chairman';
+            filterField = 'can_watchtower';
             taskType = '파수대';
-            roleLabel = '파수대 사회자';
+            roleLabel = '주말 파수대 가능자';
         } else if (activeHelperField === 'bible_reader') {
-            filterField = 'can_reading';
+            filterField = 'can_watchtower_reading';
             taskType = '낭독';
-            roleLabel = '파수대 낭독 가능자';
+            roleLabel = '주말 파낭독 가능자';
         } else if (activeHelperField === 'prayer') {
             filterField = 'can_prayer';
             taskType = '마치는 기도';
