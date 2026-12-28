@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.publishers (
     is_deaf BOOLEAN DEFAULT FALSE, -- 농인 여부 (수어회중 특화)
     interpretation_grade TEXT,    -- 통역 등급 (A, B, C, D)
     can_chairman BOOLEAN DEFAULT FALSE, -- 집회 사회 가능 여부
+    can_prayer BOOLEAN DEFAULT FALSE,   -- 기도 가능 여부
     can_reading BOOLEAN DEFAULT FALSE,  -- 성경 낭독 가능 여부
     can_field_service BOOLEAN DEFAULT FALSE, -- 야외 봉사/실연 가능 여부
     can_talk BOOLEAN DEFAULT FALSE,       -- 공개 강연 가능 여부
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS public.publishers (
     period_6month BOOLEAN DEFAULT FALSE,  -- 야외 봉사 6개월 1회 제한 여부
     period_1year BOOLEAN DEFAULT FALSE,   -- 야외 봉사 1년 1회 제한 여부
     period_always BOOLEAN DEFAULT FALSE,  -- 야외 봉사 상시 배정 여부
+    excluded_names TEXT DEFAULT '',       -- 함께 배정 제외할 이름
     remarks TEXT,                         -- 특이사항/비고
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );

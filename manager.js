@@ -130,15 +130,60 @@ function setupEventListeners() {
         btnGenSlots.addEventListener('click', handleBatchGenerate);
     }
 
-    document.getElementById('weekend-data-table').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.target.tagName === 'INPUT')) {
-            e.preventDefault();
-            const inputs = Array.from(document.querySelectorAll('#weekend-data-table input[type="text"], #weekend-data-table input[type="date"]'));
-            const index = inputs.indexOf(e.target);
-            if (index > -1 && index < inputs.length - 1) {
-                inputs[index + 1].focus();
-                if (inputs[index + 1].select) inputs[index + 1].select();
+    // 평일/주말 테이블 키보드 이동 (Enter: 다음 칸, ArrowUp/ArrowDown: 위/아래 행 같은 열)
+    const bindTableKeyboardNav = (tableId) => {
+        const tbl = document.getElementById(tableId);
+        if (!tbl) return;
+        tbl.addEventListener('keydown', (e) => {
+            if (e.target.tagName !== 'INPUT') return;
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const inputs = Array.from(tbl.querySelectorAll('input[type="text"], input[type="date"]'));
+                const index = inputs.indexOf(e.target);
+                if (index > -1 && index < inputs.length - 1) {
+                    inputs[index + 1].focus();
+                    if (inputs[index + 1].select) inputs[index + 1].select();
+                }
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const td = e.target.closest('td');
+                const tr = e.target.closest('tr');
+                if (!td || !tr) return;
+                const colIdx = Array.from(tr.children).indexOf(td);
+                const targetTr = e.key === 'ArrowDown' ? tr.nextElementSibling : tr.previousElementSibling;
+                if (targetTr && targetTr.children[colIdx]) {
+                    const nextInput = targetTr.children[colIdx].querySelector('input[type="text"], input[type="date"], select');
+                    if (nextInput) {
+                        e.preventDefault();
+                        nextInput.focus();
+                        if (nextInput.select) nextInput.select();
+                    }
+                }
             }
+        });
+    };
+    bindTableKeyboardNav('weekday-data-table');
+    bindTableKeyboardNav('weekend-data-table');
+
+    // Ctrl+S / Cmd+S 단축키 저장 및 미저장 이탈 경고
+    window.hasUnsavedChanges = false;
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            const managerVisible = document.getElementById('manager-content')?.style.display !== 'none';
+            if (managerVisible) {
+                e.preventDefault();
+                const weekendTab = document.getElementById('tab-weekend');
+                if (weekendTab && weekendTab.classList.contains('active') && typeof saveWeekendData === 'function') {
+                    saveWeekendData();
+                } else if (typeof saveData === 'function') {
+                    saveData();
+                }
+            }
+        }
+    });
+    window.addEventListener('beforeunload', (e) => {
+        if (window.hasUnsavedChanges) {
+            e.preventDefault();
+            e.returnValue = '';
         }
     });
 
@@ -949,20 +994,20 @@ const defaultWeekdayCols = [
     { key: 'action', label: '관리', width: '100px', isCore: true, isAction: true, align: 'center' }
 ];
 
-let weekdayCols = JSON.parse(localStorage.getItem('weekdayCols') || 'null') || [...defaultWeekdayCols];
+let weekdayCols = JSON.parse(localStorage.getItem('weekdayCols') || 'null') || defaultWeekdayCols.map(c => ({ ...c }));
 weekdayCols.forEach(c => {
     c.align = 'center';
     if (c.key === 'interpreter') {
         c.className = 'sl-col-weekday-interp';
     }
-    if (c.key === 'content') {
+    if (c.key === 'content' && !c.width) {
         c.width = 'auto';
         c.minWidth = '180px';
     }
-    if (c.key === 'assignee_1' || c.key === 'assignee_2') {
+    if ((c.key === 'assignee_1' || c.key === 'assignee_2') && !c.width) {
         c.width = '72px';
     }
-    if (c.key === 'action') c.width = '100px';
+    if (c.key === 'action' && !c.width) c.width = '100px';
 });
 
 const defaultWeekendCols = [
@@ -983,17 +1028,152 @@ const defaultWeekendCols = [
     { key: 'action', label: '관리', width: '130px', isCore: true, isAction: true, align: 'center' }
 ];
 
-let weekendCols = JSON.parse(localStorage.getItem('weekendCols') || 'null') || [...defaultWeekendCols];
+let weekendCols = JSON.parse(localStorage.getItem('weekendCols') || 'null') || defaultWeekendCols.map(c => ({ ...c }));
 weekendCols.forEach(c => {
     c.align = 'center';
-    if (c.key === 'topic') {
+    if (c.key === 'topic' && !c.width) {
         c.width = 'auto';
         c.minWidth = '160px';
     }
-    if (['speaker', 'chairman', 'interpreter_name', 'reader', 'bible_reader', 'prayer', 'inviter'].includes(c.key)) {
+    if (['speaker', 'chairman', 'interpreter_name', 'reader', 'bible_reader', 'prayer', 'inviter'].includes(c.key) && !c.width) {
         c.width = '72px';
     }
 });
+
+// ==========================================
+// 컬럼 너비 마우스 드래그 조절 (평일/주말 공통)
+// ==========================================
+window.startColumnResize = (e, tableType, colIndex) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const th = e.target.closest('th');
+    if (!th) return;
+
+    const cols = tableType === 'weekday' ? weekdayCols : weekendCols;
+    const col = cols[colIndex];
+    if (!col) return;
+
+    const startX = e.touches ? e.touches[0].clientX : e.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    const resizerEl = e.target;
+
+    resizerEl.classList.add('resizing');
+    document.body.classList.add('is-col-resizing');
+
+    let latestWidth = Math.round(startWidth);
+
+    const onMove = (moveEvent) => {
+        const currentX = moveEvent.touches ? moveEvent.touches[0].clientX : moveEvent.clientX;
+        const delta = currentX - startX;
+        latestWidth = Math.max(36, Math.round(startWidth + delta));
+        th.style.width = `${latestWidth}px`;
+        th.style.minWidth = `${latestWidth}px`;
+    };
+
+    const onEnd = () => {
+        resizerEl.classList.remove('resizing');
+        document.body.classList.remove('is-col-resizing');
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onEnd);
+        document.removeEventListener('touchmove', onMove);
+        document.removeEventListener('touchend', onEnd);
+        document.removeEventListener('touchcancel', onEnd);
+
+        col.width = `${latestWidth}px`;
+        col.minWidth = `${latestWidth}px`;
+        saveColumnConfig(tableType);
+    };
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onEnd);
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('touchend', onEnd);
+    document.addEventListener('touchcancel', onEnd);
+};
+
+window.resetColumnWidth = (e, tableType, colIndex) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const cols = tableType === 'weekday' ? weekdayCols : weekendCols;
+    const defaults = tableType === 'weekday' ? defaultWeekdayCols : defaultWeekendCols;
+    const col = cols[colIndex];
+    if (!col) return;
+    const def = defaults.find(d => d.key === col.key);
+    col.width = def?.width || '100px';
+    if (def?.minWidth) col.minWidth = def.minWidth;
+    else delete col.minWidth;
+    saveColumnConfig(tableType);
+};
+
+// ==========================================
+// 평일/주말 집회 배정칸 팝업 트리거 (PC: Ctrl+좌클릭 / 모바일: 2초 길게 누름)
+// + 동일 배정자 이름 실시간 하이라이트 (연속/중복 배정 체크)
+// ==========================================
+let assigneeLongPressTimer = null;
+let activeHelperTableType = 'weekday';
+
+window.handleAssigneeClick = (e, rowIdx, field, tableType = 'weekday') => {
+    if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        openAssignmentHelper(rowIdx, field, tableType);
+    }
+};
+
+window.handleAssigneeTouchStart = (e, rowIdx, field, tableType = 'weekday') => {
+    clearTimeout(assigneeLongPressTimer);
+    assigneeLongPressTimer = setTimeout(() => {
+        assigneeLongPressTimer = null;
+        if (navigator.vibrate) navigator.vibrate(30);
+        if (document.activeElement && document.activeElement.blur) {
+            document.activeElement.blur();
+        }
+        openAssignmentHelper(rowIdx, field, tableType);
+    }, 2000);
+};
+
+window.handleAssigneeTouchEnd = () => {
+    if (assigneeLongPressTimer) {
+        clearTimeout(assigneeLongPressTimer);
+        assigneeLongPressTimer = null;
+    }
+};
+
+window.clearAssigneeHighlights = () => {
+    document.querySelectorAll('.data-table input.name-match-highlight, .data-table input.name-match-active').forEach(el => {
+        el.classList.remove('name-match-highlight', 'name-match-active');
+    });
+};
+
+window.highlightMatchingAssignees = (inputEl, tableId) => {
+    window.clearAssigneeHighlights();
+    if (!inputEl) return;
+    const raw = (inputEl.value || '').trim();
+    if (!raw) return;
+
+    const tbl = document.getElementById(tableId);
+    if (!tbl) return;
+
+    const allInputs = tbl.querySelectorAll('input[data-assignee-cell="1"]');
+    let matchCount = 0;
+    allInputs.forEach(el => {
+        const val = (el.value || '').trim();
+        if (!val) return;
+        const isMatch = (val === raw) || (raw.length >= 2 && val.includes(raw));
+        if (isMatch) {
+            matchCount++;
+            if (el === inputEl) {
+                el.classList.add('name-match-active');
+            } else {
+                el.classList.add('name-match-highlight');
+            }
+        }
+    });
+    if (matchCount <= 1) {
+        inputEl.classList.remove('name-match-active');
+    }
+};
 
 function checkIsSuperAdmin() {
     if (typeof adminInfo === 'undefined' || !adminInfo) return false;
@@ -1167,7 +1347,7 @@ function renderWeekdayTable() {
             const cls = col.className ? ` class="${col.className}"` : '';
             const minW = col.minWidth ? `min-width:${col.minWidth};` : (col.width ? `min-width:${col.width};` : '');
             const style = `style="width:${col.width || 'auto'}; ${minW} text-align:center; cursor:context-menu;"`;
-            return `<th${cls} ${style} oncontextmenu="openHeaderContextMenu(event, 'weekday', ${idx})" title="마우스 우측 버튼으로 열 추가/삭제/수정">${escapeHtml(col.label)}</th>`;
+            return `<th${cls} ${style} oncontextmenu="openHeaderContextMenu(event, 'weekday', ${idx})" title="경계 드래그: 열 너비 조정 / 경계 더블클릭: 기본 너비 복원">${escapeHtml(col.label)}<div class="col-resizer" onmousedown="startColumnResize(event, 'weekday', ${idx})" ontouchstart="startColumnResize(event, 'weekday', ${idx})" ondblclick="resetColumnWidth(event, 'weekday', ${idx})" title="드래그하여 열 너비 조정 (더블클릭 시 초기화)"></div></th>`;
         }).join('');
     }
 
@@ -1196,9 +1376,9 @@ function renderWeekdayTable() {
             } else if (col.key === 'duration') {
                 return `<td style="text-align:center;"><input type="text" value="${escapeHtml(row.duration || '')}" title="${escapeHtml(row.duration || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekdayData(${originalIdx}, 'duration', this.value)" style="border:none; background:transparent; text-align:center;"></td>`;
             } else if (col.key === 'assignee_1') {
-                return `<td><input type="text" value="${escapeHtml(row.assignee_1 || '')}" title="${escapeHtml(row.assignee_1 || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekdayData(${originalIdx}, 'assignee_1', this.value)" ondblclick="openAssignmentHelper(${originalIdx}, 'assignee_1')" placeholder="더블클릭시 추천" style="border:none; background:transparent; cursor:pointer;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" value="${escapeHtml(row.assignee_1 || '')}" title="${escapeHtml(row.assignee_1 || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누르면 추천 팝업)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekday-data-table')" onfocus="highlightMatchingAssignees(this, 'weekday-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekdayData(${originalIdx}, 'assignee_1', this.value)" onclick="handleAssigneeClick(event, ${originalIdx}, 'assignee_1', 'weekday')" ontouchstart="handleAssigneeTouchStart(event, ${originalIdx}, 'assignee_1', 'weekday')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" placeholder="Ctrl+클릭" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'assignee_2') {
-                return `<td><input type="text" value="${escapeHtml(row.assignee_2 || '')}" title="${escapeHtml(row.assignee_2 || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekdayData(${originalIdx}, 'assignee_2', this.value)" ondblclick="openAssignmentHelper(${originalIdx}, 'assignee_2')" placeholder="더블클릭시 추천" style="border:none; background:transparent; cursor:pointer;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" value="${escapeHtml(row.assignee_2 || '')}" title="${escapeHtml(row.assignee_2 || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누르면 추천 팝업)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekday-data-table')" onfocus="highlightMatchingAssignees(this, 'weekday-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekdayData(${originalIdx}, 'assignee_2', this.value)" onclick="handleAssigneeClick(event, ${originalIdx}, 'assignee_2', 'weekday')" ontouchstart="handleAssigneeTouchStart(event, ${originalIdx}, 'assignee_2', 'weekday')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" placeholder="Ctrl+클릭" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'interpreter') {
                 return `<td class="sl-col-weekday-interp" style="text-align:center;"><input type="checkbox" ${row.interpreter === 'Y' ? 'checked' : ''} onchange="updateWeekdayData(${originalIdx}, 'interpreter', this.checked ? 'Y' : 'N')"></td>`;
             } else if (col.key === 'action') {
@@ -1224,6 +1404,7 @@ function renderWeekdayTable() {
 
 window.updateWeekdayData = (idx, field, value) => {
     weekdayData[idx][field] = value;
+    window.hasUnsavedChanges = true;
     if ((field === 'assignee_1' || field === 'assignee_2') && value) {
         checkPublisherRemarks(value);
         checkPartnerExclusion(idx);
@@ -1614,6 +1795,7 @@ async function saveData() {
             if (updErr) throw updErr;
         }
 
+        window.hasUnsavedChanges = false;
         alert('데이터가 성공적으로 저장되었습니다.');
         broadcastChange('평일집회');
         await syncAssignmentHistory('weekday'); // 이력 동기화 추가
@@ -2183,7 +2365,7 @@ function renderWeekendTable() {
             const cls = col.className ? ` class="${col.className}"` : '';
             const minW = col.minWidth ? `min-width:${col.minWidth};` : (col.width ? `min-width:${col.width};` : '');
             const style = `style="width:${col.width || 'auto'}; ${minW} text-align:center; cursor:context-menu;"`;
-            return `<th${cls} ${style} oncontextmenu="openHeaderContextMenu(event, 'weekend', ${idx})" title="마우스 우측 버튼으로 열 추가/삭제/수정">${escapeHtml(col.label)}</th>`;
+            return `<th${cls} ${style} oncontextmenu="openHeaderContextMenu(event, 'weekend', ${idx})" title="경계 드래그: 열 너비 조정 / 경계 더블클릭: 기본 너비 복원">${escapeHtml(col.label)}<div class="col-resizer" onmousedown="startColumnResize(event, 'weekend', ${idx})" ontouchstart="startColumnResize(event, 'weekend', ${idx})" ondblclick="resetColumnWidth(event, 'weekend', ${idx})" title="드래그하여 열 너비 조정 (더블클릭 시 초기화)"></div></th>`;
         }).join('');
     }
 
@@ -2221,23 +2403,23 @@ function renderWeekendTable() {
             } else if (col.key === 'is_confirmed') {
                 return `<td class="sl-col-check" style="text-align:center;"><input type="checkbox" ${row.is_confirmed ? 'checked' : ''} onchange="updateWeekendData(${idx}, 'is_confirmed', this.checked)"></td>`;
             } else if (col.key === 'speaker') {
-                return `<td><input type="text" data-idx="${idx}" data-field="speaker" value="${row.speaker || ''}" title="${escapeHtml(row.speaker || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'speaker', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="speaker" value="${row.speaker || ''}" title="${escapeHtml(row.speaker || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'speaker', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'speaker', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'speaker', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'congregation') {
                 return `<td><input type="text" data-idx="${idx}" data-field="congregation" value="${row.congregation || ''}" title="${escapeHtml(row.congregation || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'congregation', this.value)" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'speaker_contact') {
                 return `<td><input type="text" data-idx="${idx}" data-field="speaker_contact" value="${row.speaker_contact || ''}" title="${escapeHtml(row.speaker_contact || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'speaker_contact', this.value)" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'inviter') {
-                return `<td><input type="text" data-idx="${idx}" data-field="inviter" value="${row.inviter || ''}" title="${escapeHtml(row.inviter || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'inviter', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="inviter" value="${row.inviter || ''}" title="${escapeHtml(row.inviter || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'inviter', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'inviter', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'inviter', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'chairman') {
-                return `<td><input type="text" data-idx="${idx}" data-field="chairman" value="${row.chairman || ''}" title="${escapeHtml(row.chairman || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'chairman', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="chairman" value="${row.chairman || ''}" title="${escapeHtml(row.chairman || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'chairman', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'chairman', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'chairman', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'interpreter_name') {
-                return `<td class="sl-col-interp"><input type="text" data-idx="${idx}" data-field="interpreter_name" value="${row.interpreter_name || ''}" title="${escapeHtml(row.interpreter_name || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'interpreter_name', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td class="sl-col-interp"><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="interpreter_name" value="${row.interpreter_name || ''}" title="${escapeHtml(row.interpreter_name || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'interpreter_name', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'interpreter_name', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'interpreter_name', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'reader') {
-                return `<td><input type="text" data-idx="${idx}" data-field="reader" value="${row.reader || ''}" title="${escapeHtml(row.reader || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'reader', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="reader" value="${row.reader || ''}" title="${escapeHtml(row.reader || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'reader', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'reader', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'reader', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'bible_reader') {
-                return `<td class="kr-col-reader"><input type="text" data-idx="${idx}" data-field="bible_reader" value="${row.bible_reader || ''}" title="${escapeHtml(row.bible_reader || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'bible_reader', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td class="kr-col-reader"><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="bible_reader" value="${row.bible_reader || ''}" title="${escapeHtml(row.bible_reader || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'bible_reader', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'bible_reader', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'bible_reader', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'prayer') {
-                return `<td><input type="text" data-idx="${idx}" data-field="prayer" value="${row.prayer || ''}" title="${escapeHtml(row.prayer || '')}" oninput="this.title=this.value" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'prayer', this.value)" style="border:none; background:transparent;"></td>`;
+                return `<td><input type="text" data-assignee-cell="1" data-idx="${idx}" data-field="prayer" value="${row.prayer || ''}" title="${escapeHtml(row.prayer || '')} (PC: Ctrl+클릭 / 모바일: 2초 길게 누름)" oninput="this.title=this.value; highlightMatchingAssignees(this, 'weekend-data-table')" onfocus="highlightMatchingAssignees(this, 'weekend-data-table')" onblur="clearAssigneeHighlights()" onmouseenter="this.title=this.value" onchange="updateWeekendData(${idx}, 'prayer', this.value)" onclick="handleAssigneeClick(event, ${idx}, 'prayer', 'weekend')" ontouchstart="handleAssigneeTouchStart(event, ${idx}, 'prayer', 'weekend')" ontouchend="handleAssigneeTouchEnd()" ontouchmove="handleAssigneeTouchEnd()" ontouchcancel="handleAssigneeTouchEnd()" style="border:none; background:transparent;"></td>`;
             } else if (col.key === 'action') {
                 return `<td>
                     <div class="action-btn-group">
@@ -2272,6 +2454,7 @@ function renderWeekendTable() {
 
 window.updateWeekendData = (idx, field, value) => {
     weekendData[idx][field] = value;
+    window.hasUnsavedChanges = true;
 
     // Set next focus target in sequence
     const currentSeqIdx = weekendFieldSequence.indexOf(field);
@@ -2531,6 +2714,7 @@ async function saveWeekendData() {
             }
         }
 
+        window.hasUnsavedChanges = false;
         alert('주말 데이터가 성공적으로 저장되었습니다.');
         broadcastChange('주말집회');
         await syncAssignmentHistory('weekend'); // 이력 동기화 추가
@@ -2931,7 +3115,7 @@ function renderPublishersTable() {
         }).join('');
 
         tr.innerHTML = `
-            <td><input type="text" value="${escapeHtml(p.name || '')}" onchange="updatePublisherData(${idx}, 'name', this.value)" style="width:100%;"></td>
+            <td><input type="text" value="${escapeHtml(p.name || '')}" oninput="updatePublisherData(${idx}, 'name', this.value)" onchange="updatePublisherData(${idx}, 'name', this.value)" style="width:100%;"></td>
             <td>
                 <select onchange="updatePublisherData(${idx}, 'gender', this.value)">
                     <option value="남" ${p.gender === '남' ? 'selected' : ''}>남</option>
@@ -2951,8 +3135,8 @@ function renderPublishersTable() {
             <td><input type="checkbox" ${p.period_6month ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_6month', this.checked)"></td>
             <td><input type="checkbox" ${p.period_1year ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_1year', this.checked)"></td>
             <td><input type="checkbox" ${p.period_always ? 'checked' : ''} onchange="updatePublisherData(${idx}, 'period_always', this.checked)"></td>
-            <td><input type="text" value="${escapeHtml(p.excluded_names || '')}" onchange="updatePublisherData(${idx}, 'excluded_names', this.value)" placeholder="김자매, 박자매" style="width:100%;"></td>
-            <td><input type="text" value="${escapeHtml(p.remarks || '')}" onchange="updatePublisherData(${idx}, 'remarks', this.value)" placeholder="특이사항 입력" style="width:100%;"></td>
+            <td><input type="text" value="${escapeHtml(p.excluded_names || '')}" oninput="updatePublisherData(${idx}, 'excluded_names', this.value)" onchange="updatePublisherData(${idx}, 'excluded_names', this.value)" placeholder="김자매, 박자매" style="width:100%;"></td>
+            <td><input type="text" value="${escapeHtml(p.remarks || '')}" oninput="updatePublisherData(${idx}, 'remarks', this.value)" onchange="updatePublisherData(${idx}, 'remarks', this.value)" placeholder="특이사항 입력" style="width:100%;"></td>
             <td style="text-align:center;">
                 <button class="btn-mini btn-mini-del" onclick="deletePublisherRow(${idx})"><i class="fas fa-trash"></i></button>
             </td>
@@ -3004,32 +3188,53 @@ window.deletePublisherRow = (idx) => {
 
 async function savePublishers() {
     try {
+        // 빈 이름 및 중복 이름 사전 검증 (DB name UNIQUE NOT NULL 제약 방지)
+        const nameSet = new Set();
+        for (let i = 0; i < publishers.length; i++) {
+            const trimmedName = (publishers[i].name || '').trim();
+            if (!trimmedName) {
+                alert(`${i + 1}번째 행의 전도인 이름이 비어 있습니다.\n이름을 입력하거나 빈 행을 삭제한 후 저장해주세요.`);
+                return;
+            }
+            if (nameSet.has(trimmedName)) {
+                alert(`중복된 전도인 이름이 있습니다: "${trimmedName}"\n동명이인은 구분할 수 있게(예: ${trimmedName}A, ${trimmedName}B) 입력해주세요.`);
+                return;
+            }
+            nameSet.add(trimmedName);
+        }
+
         if (deletedPublisherIds.length > 0) {
-            await supabaseClient.from('publishers').delete().in('id', deletedPublisherIds);
+            const { error: delErr } = await supabaseClient.from('publishers').delete().in('id', deletedPublisherIds);
+            if (delErr) throw delErr;
             deletedPublisherIds = [];
         }
 
         // Clean data before sending to Supabase
-        const cleanData = publishers.map(p => ({
-            id: p.id, // Only for toUpdate
-            name: p.name || '',
-            gender: p.gender || '남',
-            birth_year: (p.birth_year === null || isNaN(p.birth_year)) ? null : parseInt(p.birth_year),
-            is_deaf: !!p.is_deaf,
-            interpretation_grade: p.interpretation_grade || null,
-            can_chairman: !!p.can_chairman,
-            can_prayer: !!p.can_prayer,
-            can_reading: !!p.can_reading,
-            can_field_service: !!p.can_field_service,
-            can_bible_study: !!p.can_bible_study,
-            can_talk: !!p.can_talk,
-            limit_3min: !!p.limit_3min,
-            period_6month: !!p.period_6month,
-            period_1year: !!p.period_1year,
-            period_always: !!p.period_always,
-            excluded_names: p.excluded_names || '',
-            remarks: p.remarks || ''
-        }));
+        const cleanData = publishers.map(p => {
+            const parsedYear = (p.birth_year === null || p.birth_year === undefined || p.birth_year === '' || isNaN(parseInt(p.birth_year)))
+                ? null
+                : parseInt(p.birth_year);
+            return {
+                id: p.id, // Only for toUpdate
+                name: (p.name || '').trim(),
+                gender: p.gender || '남',
+                birth_year: parsedYear,
+                is_deaf: !!p.is_deaf,
+                interpretation_grade: p.interpretation_grade || null,
+                can_chairman: !!p.can_chairman,
+                can_prayer: !!p.can_prayer,
+                can_reading: !!p.can_reading,
+                can_field_service: !!p.can_field_service,
+                can_bible_study: !!p.can_bible_study,
+                can_talk: !!p.can_talk,
+                limit_3min: !!p.limit_3min,
+                period_6month: !!p.period_6month,
+                period_1year: !!p.period_1year,
+                period_always: !!p.period_always,
+                excluded_names: p.excluded_names || '',
+                remarks: p.remarks || ''
+            };
+        });
 
         const toInsert = cleanData.filter(p => !p.id).map(p => {
             const { id, ...rest } = p;
@@ -3050,8 +3255,9 @@ async function savePublishers() {
         broadcastChange('전도인 관리');
         loadPublishers();
     } catch (e) {
-        console.error(e);
-        alert('저장 중 오류 발생');
+        console.error('[savePublishers] Error:', e);
+        const detail = e?.message || e?.details || String(e);
+        alert(`전도인 저장 중 오류가 발생했습니다.\n\n상세 내용: ${detail}`);
     }
 }
 
@@ -3577,9 +3783,10 @@ async function loadAssignmentHelperData() {
     assignmentHistory = combinedHistory;
 }
 
-async function openAssignmentHelper(rowIdx, field) {
+async function openAssignmentHelper(rowIdx, field, tableType = 'weekday') {
     activeHelperRowIdx = rowIdx;
     activeHelperField = field;
+    activeHelperTableType = tableType;
     activeHelperFilterOnly = true;
 
     const modal = document.getElementById('assignment-helper-modal');
@@ -3612,7 +3819,8 @@ function renderAssignmentHelper() {
     const contentEl = document.getElementById('assignment-helper-content');
     if (!contentEl) return;
 
-    const row = weekdayData[activeHelperRowIdx];
+    const isWeekendHelper = activeHelperTableType === 'weekend';
+    const row = isWeekendHelper ? weekendData[activeHelperRowIdx] : weekdayData[activeHelperRowIdx];
     if (!row) return;
 
     let filterField = '';
@@ -3620,7 +3828,37 @@ function renderAssignmentHelper() {
     let roleLabel = '';
 
     // 1. 역할 판단
-    if (row.category === 'top') {
+    if (isWeekendHelper) {
+        if (activeHelperField === 'chairman') {
+            filterField = 'can_chairman';
+            taskType = '사회자';
+            roleLabel = '주말 사회자 가능자';
+        } else if (activeHelperField === 'reader') {
+            filterField = 'can_chairman';
+            taskType = '파수대';
+            roleLabel = '파수대 사회자';
+        } else if (activeHelperField === 'bible_reader') {
+            filterField = 'can_reading';
+            taskType = '낭독';
+            roleLabel = '파수대 낭독 가능자';
+        } else if (activeHelperField === 'prayer') {
+            filterField = 'can_prayer';
+            taskType = '마치는 기도';
+            roleLabel = '마치는 기도 가능자';
+        } else if (activeHelperField === 'interpreter_name') {
+            filterField = '';
+            taskType = '통역';
+            roleLabel = '수어 통역자 선택';
+        } else if (activeHelperField === 'speaker') {
+            filterField = '';
+            taskType = '공개 강연';
+            roleLabel = '공개 강연 연사 선택';
+        } else {
+            filterField = '';
+            taskType = activeHelperField;
+            roleLabel = '전도인 선택';
+        }
+    } else if (row.category === 'top') {
         const isOpeningPrayer = row.content && (row.content.includes('소개말') || row.content.includes('기도'));
         if (isOpeningPrayer) {
             filterField = 'can_prayer';
@@ -3901,6 +4139,13 @@ function selectHelperPublisher(name) {
     const targetIdx = activeHelperRowIdx;
 
     // 로컬 데이터 객체 업데이트
+    window.hasUnsavedChanges = true;
+    if (activeHelperTableType === 'weekend') {
+        weekendData[activeHelperRowIdx][activeHelperField] = name;
+        renderWeekendTable();
+        closeAssignmentHelperModal();
+        return;
+    }
     weekdayData[activeHelperRowIdx][activeHelperField] = name;
 
     // 테이블 다시 그리기
